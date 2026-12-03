@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>M4 → Alex</title>
+  <meta name="theme-color" content="#111111">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="M4 Alex">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./icons/icon-180.png">
+  <link rel="icon" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <span class="badge">M4</span>
+      <div class="route">
+        <div class="from">Antonplatz</div>
+        <div class="to">→ Alexanderplatz</div>
+      </div>
+    </header>
+
+    <section class="next" aria-live="polite">
+      <div id="next-min" class="big">–</div>
+      <div id="next-info" class="sub">Loading…</div>
+    </section>
+
+    <ul id="later" class="later"></ul>
+
+    <footer>
+      <div id="status" class="status"></div>
+      <button id="refresh" type="button">Refresh</button>
+    </footer>
+  </main>
+  <script src="./app.js"></script>
+</body>
+</html>
