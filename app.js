@@ -4,16 +4,20 @@ const LINE = 'M4';
 const API = `https://v6.vbb.transport.rest/stops/${STOP}/departures` +
   `?direction=${TOWARDS}&duration=90&results=12&remarks=false&tram=true`;
 const REFRESH_MS = 30_000;
+const MIN_SPIN_MS = 600;        // keep the refresh spinner visible even on fast responses
 
 const $ = (id) => document.getElementById(id);
 let departures = [];   // [{ when: Date, delay: seconds|null, direction }]
 let lastUpdated = null;
 let lastError = null;
-let inFlight = false;
+let inFlight = null;    // promise of the running request, if any
 
-async function load() {
-  if (inFlight) return;
-  inFlight = true;
+function load() {
+  if (!inFlight) inFlight = fetchDepartures();
+  return inFlight;
+}
+
+async function fetchDepartures() {
   try {
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), 12_000);
@@ -35,7 +39,7 @@ async function load() {
   } catch (err) {
     lastError = err.name === 'AbortError' ? 'Timed out' : 'No connection';
   } finally {
-    inFlight = false;
+    inFlight = null;
     render();
   }
 }
@@ -59,9 +63,14 @@ function render() {
   // Drop trams that left more than 30s ago.
   const upcoming = departures.filter((d) => d.when - now > -30_000);
 
+  const firstLoad = !lastUpdated && inFlight !== null;
+  $('spinner').hidden = !firstLoad;
+  $('next-min').hidden = firstLoad;
+
   if (upcoming.length === 0) {
     $('next-min').textContent = '–';
-    $('next-info').textContent = lastUpdated ? 'No M4 in the next 90 min' : 'Loading…';
+    $('next-info').textContent = lastUpdated ? 'No M4 in the next 90 min'
+      : firstLoad ? 'Loading…' : 'Could not load tram times';
     $('later').innerHTML = '';
   } else {
     const [first, ...rest] = upcoming;
@@ -85,7 +94,22 @@ function render() {
   }
 }
 
-$('refresh').addEventListener('click', load);
+let refreshing = false;
+async function refresh() {
+  if (refreshing) return;
+  refreshing = true;
+  const btn = $('refresh');
+  btn.setAttribute('aria-busy', 'true');
+  $('refresh-label').textContent = 'Loading…';
+  await Promise.all([load(), new Promise((r) => setTimeout(r, MIN_SPIN_MS))]);
+  btn.removeAttribute('aria-busy');
+  $('refresh-label').textContent = 'Refresh';
+  refreshing = false;
+}
+
+$('refresh').addEventListener('click', refresh);
+// iOS Safari only applies :active styles when a touch listener exists.
+$('refresh').addEventListener('touchstart', () => {}, { passive: true });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') load();
 });

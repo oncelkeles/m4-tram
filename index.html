@@ -25,7 +25,8 @@
     </header>
 
     <section class="next" aria-live="polite">
-      <div id="next-min" class="big">–</div>
+      <div id="spinner" class="spinner" aria-hidden="true"></div>
+      <div id="next-min" class="big" hidden>–</div>
       <div id="next-info" class="sub">Loading…</div>
     </section>
 
@@ -33,7 +34,7 @@
 
     <footer>
       <div id="status" class="status"></div>
-      <button id="refresh" type="button">Refresh</button>
+      <button id="refresh" type="button"><span class="spinner small" aria-hidden="true"></span><span id="refresh-label">Refresh</span></button>
     </footer>
   </main>
   <script src="./app.js"></script>
