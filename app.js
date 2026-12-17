@@ -1,21 +1,39 @@
-const STOP = '900140011';       // Antonplatz (Berlin)
-const TOWARDS = '900100003';    // S+U Alexanderplatz
+const ANTON = { id: '900140011', name: 'Antonplatz' };
+const ALEX = { id: '900100003', name: 'Alexanderplatz' };
+const ROUTES = {
+  toAlex: { from: ANTON, to: ALEX },
+  toAnton: { from: ALEX, to: ANTON },
+};
+const ROUTE_KEY = 'm4-route';
 const LINE = 'M4';
-const PATH = `/stops/${STOP}/departures` +
-  `?direction=${TOWARDS}&duration=90&results=12&remarks=false&tram=true`;
-const VBB = `https://v6.vbb.transport.rest${PATH}`;
-const BVG = `https://v6.bvg.transport.rest${PATH}`;
+const VBB = 'https://v6.vbb.transport.rest';
+const BVG = 'https://v6.bvg.transport.rest';
 const ATTEMPTS = [VBB, VBB, VBB, VBB, BVG];  // first try, 3 retries, then the fallback
 const TIMEOUT_MS = 6_000;       // per attempt
 const RETRY_PAUSE_MS = 500;
 const REFRESH_MS = 30_000;
 const MIN_SPIN_MS = 600;        // keep the refresh spinner visible even on fast responses
+const CHECK_MS = 1_500;         // how long the checkmark shows after a refresh
 
 const $ = (id) => document.getElementById(id);
+let route = savedRoute();
 let departures = [];   // [{ when: Date, delay: seconds|null, direction }]
 let lastUpdated = null;
 let lastError = null;
 let current = null;    // the running load: { ctrl, promise }
+
+function savedRoute() {
+  try {
+    if (localStorage.getItem(ROUTE_KEY) === 'toAnton') return 'toAnton';
+  } catch { /* storage unavailable */ }
+  return 'toAlex';
+}
+
+function departuresUrl(host) {
+  const { from, to } = ROUTES[route];
+  return `${host}/stops/${from.id}/departures` +
+    `?direction=${to.id}&duration=90&results=12&remarks=false&tram=true`;
+}
 
 // Joins the running load, or with restart cancels it and starts over.
 function load(restart = false) {
@@ -53,7 +71,7 @@ async function fetchWithRetries(signal) {
     if (i > 0) await new Promise((r) => setTimeout(r, RETRY_PAUSE_MS));
     if (signal.aborted) break;
     try {
-      return await fetchDepartures(ATTEMPTS[i], signal);
+      return await fetchDepartures(departuresUrl(ATTEMPTS[i]), signal);
     } catch (err) {
       lastErr = err;
     }
@@ -135,22 +153,55 @@ function render() {
   }
 }
 
+function renderRoute() {
+  const { from, to } = ROUTES[route];
+  $('from').textContent = from.name;
+  $('to').textContent = `→ ${to.name}`;
+  $('swap').setAttribute('aria-label', `Switch direction to ${from.name}`);
+  document.title = `M4 → ${to.name}`;
+}
+
+function swapRoute() {
+  route = route === 'toAlex' ? 'toAnton' : 'toAlex';
+  try { localStorage.setItem(ROUTE_KEY, route); } catch { /* storage unavailable */ }
+  // Never show the other direction's times under the new heading.
+  departures = [];
+  lastUpdated = null;
+  lastError = null;
+  load(true);
+  renderRoute();
+  render();
+}
+
 let refreshing = false;
+let checkTimer = null;
 async function refresh() {
   if (refreshing) return;
   refreshing = true;
   const btn = $('refresh');
+  clearTimeout(checkTimer);
+  btn.classList.remove('done');
   btn.setAttribute('aria-busy', 'true');
   $('refresh-label').textContent = 'Loading…';
   await Promise.all([load(), new Promise((r) => setTimeout(r, MIN_SPIN_MS))]);
   btn.removeAttribute('aria-busy');
-  $('refresh-label').textContent = 'Refresh';
   refreshing = false;
+  if (lastError) {
+    $('refresh-label').textContent = 'Refresh';
+    return;
+  }
+  btn.classList.add('done');
+  $('refresh-label').textContent = 'Updated';
+  checkTimer = setTimeout(() => {
+    btn.classList.remove('done');
+    $('refresh-label').textContent = 'Refresh';
+  }, CHECK_MS);
 }
 
 $('refresh').addEventListener('click', refresh);
+$('swap').addEventListener('click', swapRoute);
 // iOS Safari only applies :active styles when a touch listener exists.
-$('refresh').addEventListener('touchstart', () => {}, { passive: true });
+for (const id of ['refresh', 'swap']) $(id).addEventListener('touchstart', () => {}, { passive: true });
 document.addEventListener('visibilitychange', () => {
   // A request from before the app was suspended is probably dead, so start over.
   if (document.visibilityState === 'visible') load(true);
@@ -159,6 +210,7 @@ window.addEventListener('online', () => load(true));
 
 setInterval(render, 1000);
 setInterval(() => { if (document.visibilityState === 'visible') load(); }, REFRESH_MS);
+renderRoute();
 load();
 
 if ('serviceWorker' in navigator) {

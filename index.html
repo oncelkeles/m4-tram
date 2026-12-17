@@ -19,9 +19,12 @@
     <header>
       <span class="badge">M4</span>
       <div class="route">
-        <div class="from">Antonplatz</div>
-        <div class="to">→ Alexanderplatz</div>
+        <div id="from" class="from">Antonplatz</div>
+        <div id="to" class="to">→ Alexanderplatz</div>
       </div>
+      <button id="swap" type="button" aria-label="Switch direction">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20V4M3 8l4-4 4 4M17 4v16M13 16l4 4 4-4"/></svg>
+      </button>
     </header>
 
     <section class="next" aria-live="polite">
@@ -34,7 +37,7 @@
 
     <footer>
       <div id="status" class="status"></div>
-      <button id="refresh" type="button"><span class="spinner small" aria-hidden="true"></span><span id="refresh-label">Refresh</span></button>
+      <button id="refresh" type="button"><span class="spinner small" aria-hidden="true"></span><svg class="check" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12.5l5.5 5.5L20 7"/></svg><span id="refresh-label">Refresh</span></button>
     </footer>
   </main>
   <script src="./app.js"></script>
