@@ -1,4 +1,6 @@
-const CACHE = 'm4-alex-v2';
+const CACHE = 'm4-alex-v3';
+// index.html loads style.css and app.js with ?v=N: bump it there on every change,
+// so a phone never mixes a new page with old files.
 const SHELL = [
   './', './index.html', './style.css', './app.js', './manifest.webmanifest',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png'
@@ -34,6 +36,6 @@ self.addEventListener('fetch', (e) => {
         }
         return res;
       })
-      .catch(() => caches.match(e.request))
+      .catch(() => caches.match(e.request, { ignoreSearch: true }))
   );
 });
