@@ -1,8 +1,13 @@
 const STOP = '900140011';       // Antonplatz (Berlin)
 const TOWARDS = '900100003';    // S+U Alexanderplatz
 const LINE = 'M4';
-const API = `https://v6.vbb.transport.rest/stops/${STOP}/departures` +
+const PATH = `/stops/${STOP}/departures` +
   `?direction=${TOWARDS}&duration=90&results=12&remarks=false&tram=true`;
+const VBB = `https://v6.vbb.transport.rest${PATH}`;
+const BVG = `https://v6.bvg.transport.rest${PATH}`;
+const ATTEMPTS = [VBB, VBB, VBB, VBB, BVG];  // first try, 3 retries, then the fallback
+const TIMEOUT_MS = 6_000;       // per attempt
+const RETRY_PAUSE_MS = 500;
 const REFRESH_MS = 30_000;
 const MIN_SPIN_MS = 600;        // keep the refresh spinner visible even on fast responses
 
@@ -10,23 +15,63 @@ const $ = (id) => document.getElementById(id);
 let departures = [];   // [{ when: Date, delay: seconds|null, direction }]
 let lastUpdated = null;
 let lastError = null;
-let inFlight = null;    // promise of the running request, if any
+let current = null;    // the running load: { ctrl, promise }
 
-function load() {
-  if (!inFlight) inFlight = fetchDepartures();
-  return inFlight;
+// Joins the running load, or with restart cancels it and starts over.
+function load(restart = false) {
+  if (current && !restart) return current.promise;
+  if (current) current.ctrl.abort();
+  const run = { ctrl: new AbortController() };
+  current = run;
+  run.promise = runLoad(run);
+  return run.promise;
 }
 
-async function fetchDepartures() {
+async function runLoad(run) {
+  let list = null;
+  let error = null;
   try {
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 12_000);
-    const res = await fetch(API, { signal: ctrl.signal, cache: 'no-store' });
-    clearTimeout(t);
+    list = await fetchWithRetries(run.ctrl.signal);
+  } catch (err) {
+    error = err.name === 'AbortError' ? 'Timed out' : 'No connection';
+  }
+  // Replaced by a newer load: ignore this result and wait for that one instead.
+  if (current !== run) return current ? current.promise : undefined;
+
+  current = null;
+  lastError = error;
+  if (list) {
+    departures = list;
+    lastUpdated = new Date();
+  }
+  render();
+}
+
+async function fetchWithRetries(signal) {
+  let lastErr;
+  for (let i = 0; i < ATTEMPTS.length; i++) {
+    if (i > 0) await new Promise((r) => setTimeout(r, RETRY_PAUSE_MS));
+    if (signal.aborted) break;
+    try {
+      return await fetchDepartures(ATTEMPTS[i], signal);
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr;
+}
+
+async function fetchDepartures(url, signal) {
+  const ctrl = new AbortController();
+  const abort = () => ctrl.abort();
+  signal.addEventListener('abort', abort);
+  const t = setTimeout(abort, TIMEOUT_MS);
+  try {
+    const res = await fetch(url, { signal: ctrl.signal, cache: 'no-store' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     const list = Array.isArray(data) ? data : data.departures || [];
-    departures = list
+    return list
       .filter((d) => d.line && d.line.name === LINE && !d.cancelled && (d.when || d.plannedWhen))
       .map((d) => ({
         when: new Date(d.when || d.plannedWhen),
@@ -34,13 +79,9 @@ async function fetchDepartures() {
         direction: d.direction,
       }))
       .sort((a, b) => a.when - b.when);
-    lastUpdated = new Date();
-    lastError = null;
-  } catch (err) {
-    lastError = err.name === 'AbortError' ? 'Timed out' : 'No connection';
   } finally {
-    inFlight = null;
-    render();
+    clearTimeout(t);
+    signal.removeEventListener('abort', abort);
   }
 }
 
@@ -63,7 +104,7 @@ function render() {
   // Drop trams that left more than 30s ago.
   const upcoming = departures.filter((d) => d.when - now > -30_000);
 
-  const firstLoad = !lastUpdated && inFlight !== null;
+  const firstLoad = !lastUpdated && current !== null;
   $('spinner').hidden = !firstLoad;
   $('next-min').hidden = firstLoad;
 
@@ -111,9 +152,10 @@ $('refresh').addEventListener('click', refresh);
 // iOS Safari only applies :active styles when a touch listener exists.
 $('refresh').addEventListener('touchstart', () => {}, { passive: true });
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') load();
+  // A request from before the app was suspended is probably dead, so start over.
+  if (document.visibilityState === 'visible') load(true);
 });
-window.addEventListener('online', load);
+window.addEventListener('online', () => load(true));
 
 setInterval(render, 1000);
 setInterval(() => { if (document.visibilityState === 'visible') load(); }, REFRESH_MS);
